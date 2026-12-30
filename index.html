@@ -1,0 +1,262 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>CRIMSON EYE // PROCEDURAL ASCII</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body, html {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: #000000;
+      font-family: monospace;
+      color: #fff;
+    }
+    #viewport {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+    .hud {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      font-size: 11px;
+      font-family: monospace;
+      letter-spacing: 1px;
+      line-height: 1.5;
+      color: rgba(255, 255, 255, 0.45);
+      pointer-events: none;
+      z-index: 10;
+    }
+    .alert { color: #ff1a40; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+  <div class="hud">
+    <div>OCULAR DAEMON // ASCII ENGINE</div>
+    <div class="alert">STATUS: TRACKING_TARGET</div>
+    <div>TAP / CLICK: BLINK</div>
+  </div>
+
+  <canvas id="viewport"></canvas>
+
+  <script>
+    const canvas = document.getElementById('viewport');
+    const ctx = canvas.getContext('2d');
+
+    let W = canvas.width = window.innerWidth;
+    let H = canvas.height = window.innerHeight;
+
+    window.addEventListener('resize', () => {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    });
+
+    // Символы плотности
+    const GLYPHS = " .'`^",:;Il!i><~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+
+    // Координаты цели (по умолчанию чуть смещен)
+    const target = { x: W * 0.55, y: H * 0.48 };
+    const look = { x: 0.1, y: -0.05 };
+
+    function setTarget(clientX, clientY) {
+      target.x = clientX;
+      target.y = clientY;
+    }
+
+    window.addEventListener('mousemove', (e) => setTarget(e.clientX, e.clientY));
+    window.addEventListener('touchmove', (e) => {
+      if (e.touches.length > 0) {
+        setTarget(e.touches[0].clientX, e.touches[0].clientY);
+      }
+    }, { passive: true });
+
+    window.addEventListener('touchstart', (e) => {
+      if (e.touches.length > 0) {
+        setTarget(e.touches[0].clientX, e.touches[0].clientY);
+      }
+      triggerBlink();
+    }, { passive: true });
+
+    window.addEventListener('mousedown', () => triggerBlink());
+
+    // Моргание
+    let blink = 1.0;
+    let isBlinking = false;
+    let blinkTimer = 0;
+    let nextAutoBlink = 3.0;
+
+    function triggerBlink() {
+      if (!isBlinking) {
+        isBlinking = true;
+        blinkTimer = 0;
+      }
+    }
+
+    let lastTime = performance.now();
+
+    function render(now) {
+      const dt = Math.min((now - lastTime) / 1000, 0.1);
+      lastTime = now;
+
+      // Авто-моргание
+      nextAutoBlink -= dt;
+      if (nextAutoBlink <= 0 && !isBlinking) {
+        triggerBlink();
+        nextAutoBlink = 3.5 + Math.random() * 4.0;
+      }
+
+      if (isBlinking) {
+        blinkTimer += dt * 10.0;
+        blink = Math.max(0.01, 1.0 - Math.sin(Math.min(Math.PI, blinkTimer)));
+        if (blinkTimer >= Math.PI) {
+          blink = 1.0;
+          isBlinking = false;
+        }
+      }
+
+      const cx = W * 0.5;
+      const cy = H * 0.5;
+
+      // Плавное слежение
+      const targetLookX = Math.max(-1, Math.min(1, (target.x - cx) / (W * 0.45)));
+      const targetLookY = Math.max(-1, Math.min(1, (target.y - cy) / (H * 0.45)));
+      look.x += (targetLookX - look.x) * dt * 8.0;
+      look.y += (targetLookY - look.y) * dt * 8.0;
+
+      // Очистка экрана
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(0, 0, W, H);
+
+      // Шаг сетки ASCII (на мобильных и ПК)
+      const cellW = 8;
+      const cellH = 11;
+      ctx.font = '11px monospace';
+      ctx.textBaseline = 'top';
+
+      const cols = Math.floor(W / cellW);
+      const rows = Math.floor(H / cellH);
+
+      // Геометрия глаза
+      const baseR = Math.min(W, H) * 0.44;
+      const eyeHalfW = baseR * 1.5;
+      const eyeHalfH = baseR * 0.85 * blink;
+
+      const irisR = baseR * 0.46;
+      const pupilR = baseR * 0.17 + Math.sin(now * 0.003) * (baseR * 0.015);
+
+      const irisCx = cx + look.x * (baseR * 0.28);
+      const irisCy = cy + look.y * (baseR * 0.16);
+
+      for (let r = 0; r < rows; r++) {
+        const py = r * cellH;
+        const dy = (py - cy) / (eyeHalfH + 0.001);
+
+        for (let c = 0; c < cols; c++) {
+          const px = c * cellW;
+          const dx = (px - cx) / eyeHalfW;
+
+          // Форма века: y^2 <= (1 - x^2)^1.5
+          const arch = 1.0 - dx * dx;
+          if (arch <= 0) continue;
+
+          const limit = Math.pow(arch, 0.8);
+          const eyeDist = Math.abs(dy) / limit;
+
+          // За пределами века
+          if (eyeDist > 1.0) {
+            // Темная кайма ресниц
+            if (eyeDist < 1.25 && ((c + r) % 3 === 0)) {
+              ctx.fillStyle = '#22080c';
+              ctx.fillText('.', px, py);
+            }
+            continue;
+          }
+
+          // Внутри глаза
+          const dIris = Math.hypot(px - irisCx, py - irisCy);
+          const angle = Math.atan2(py - irisCy, px - irisCx);
+
+          let glyph = '.';
+          let color = '#ffffff';
+
+          if (dIris < pupilR) {
+            // ЗРАЧОК
+            glyph = (c % 2 === 0) ? '#' : '@';
+            color = '#0c0203';
+          } else if (dIris < irisR) {
+            // АЛАЯ РАДУЖКА С ВОЛОКНАМИ
+            const norm = (dIris - pupilR) / (irisR - pupilR);
+            const fiber = Math.sin(angle * 28.0 + norm * 8.0) * 0.5 + 0.5;
+            const ring = Math.sin(norm * Math.PI);
+            const bright = Math.max(0.15, Math.min(0.95, fiber * 0.55 + ring * 0.45));
+
+            const idx = Math.floor(bright * (GLYPHS.length - 1));
+            glyph = GLYPHS[idx];
+
+            // Насыщенный красный цвет
+            const rVal = Math.floor(180 + bright * 75);
+            const gVal = Math.floor(12 + bright * 35);
+            const bVal = Math.floor(20 + bright * 40);
+            color = `rgb(${rVal},${gVal},${bVal})`;
+
+            // Блик
+            const dGlint = Math.hypot(px - (irisCx - pupilR * 0.4), py - (irisCy - pupilR * 0.4));
+            if (dGlint < pupilR * 0.35) {
+              glyph = '%';
+              color = '#ffffff';
+            }
+          } else {
+            // СКЛЕРА (БЕЛОК ГЛАЗА)
+            const vein = Math.sin(px * 0.08 + py * 0.11) * Math.cos(px * 0.05 - py * 0.07);
+            const isVein = Math.abs(vein) > 0.65;
+
+            const bright = Math.max(0.2, 0.7 - eyeDist * 0.35);
+            const idx = Math.floor(bright * (GLYPHS.length - 1));
+            glyph = GLYPHS[idx];
+
+            if (isVein) {
+              color = '#a82432';
+            } else {
+              const grey = Math.floor(160 + bright * 70);
+              color = `rgb(${grey},${Math.floor(grey * 0.92)},${Math.floor(grey * 0.9)})`;
+            }
+          }
+
+          // Тень верхнего века
+          if (dy < -0.2) {
+            color = darkenColor(color, 0.65);
+          }
+
+          ctx.fillStyle = color;
+          ctx.fillText(glyph, px, py);
+        }
+      }
+
+      requestAnimationFrame(render);
+    }
+
+    function darkenColor(rgbStr, factor) {
+      if (!rgbStr.startsWith('rgb')) return rgbStr;
+      const parts = rgbStr.match(/\d+/g);
+      if (!parts) return rgbStr;
+      return `rgb(${Math.floor(parts[0] * factor)},${Math.floor(parts[1] * factor)},${Math.floor(parts[2] * factor)})`;
+    }
+
+    requestAnimationFrame(render);
+  </script>
+</body>
+</html>
